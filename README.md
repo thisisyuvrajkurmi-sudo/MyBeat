@@ -12,7 +12,7 @@ In index.html replace PASTE_PROJECT_URL and PASTE_ANON_PUBLIC_KEY.
 Never use the service_role or secret key.
 
 ## 3. Publish
-1. Create a GitHub repository and upload index.html, README.md and setup.sql.
+1. Create a GitHub repository and upload index.html, style.css, README.md and setup.sql.
 2. In Vercel: Add New > Project > import the repository > Deploy (no build settings needed).
 
 Note: everyone with the link can READ the songs. Only your admin email can add or delete.
