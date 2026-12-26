@@ -1,21 +1,10 @@
-# My Song Lyrics
+# My Songs
+Upload ALL these files to the same GitHub repository, replacing the old ones:
+index.html, style.css, app.js, manifest.json, sw.js, icon-192.png, icon-512.png
 
-## 1. GitHub
-Create a repository and upload index.html, style.css, songs.json and README.md.
+Keep your songs.json and the media folder: they hold your songs.
+Vercel redeploys by itself. Log in as before (username/repository + token).
 
-## 2. Vercel
-Add New > Project > import the repository > Deploy.
-
-## 3. Make your password (a GitHub token)
-GitHub > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
-Repository access: Only select repositories > this one. Permissions: Contents = Read and write.
-Copy the token and keep it private. Never put it in any file. When it expires, make a new one.
-
-## 4. Use it
-Open your site, tap Admin.
-Admin ID: yourusername/repository-name
-Password: the token
-
-New songs show on other devices after Vercel redeploys (about a minute).
-Do not upload songs.json again later: it would replace your saved songs.
-Anyone with the site link can read the songs.
+- Each song: one PDF, plus an optional beat (up to 20 MB each).
+- Install: open the site in Chrome > Install app (or menu > Add to Home screen).
+- Anyone with the link can see the PDFs and hear the beats.

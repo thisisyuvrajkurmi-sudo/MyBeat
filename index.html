@@ -2,159 +2,54 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>My Song Lyrics</title>
-<link href="https://fonts.googleapis.com/css2?family=Rozha+One&family=Mukta:wght@400;600&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b0b33">
+<title>My Songs</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<header>
+ <div class="disc" id="disc"></div>
+ <div><h1>My Songs</h1><p>Words and beats, together</p></div>
+</header>
 <main>
-<header><h1>My Song Lyrics</h1><button id="adminBtn">Admin</button></header>
-<div id="msg" role="status"></div>
+ <nav><button id="install" class="hot" hidden>Install app</button><button id="adminBtn">Admin</button></nav>
+ <div id="msg" role="status"></div>
 
-<form id="login" hidden>
- <input id="repo" placeholder="Admin ID: github-username/repository-name" required autocapitalize="off">
- <input id="pass" type="password" placeholder="Password: your GitHub token" required>
- <button class="main">Log in</button>
-</form>
-
-<section id="admin" class="box" hidden>
- <h2>Add songs</h2>
- <label>Upload files (.txt or .docx, one song per file)
- <input id="files" type="file" accept=".txt,.md,.docx" multiple></label>
- <p>Or type one here:</p>
- <form id="paste">
-  <input id="title" placeholder="Song title" required>
-  <textarea id="body" rows="8" placeholder="Lyrics" required></textarea>
-  <button class="main">Save song</button> <button type="button" id="logout">Log out</button>
+ <form id="login" class="card" hidden>
+  <input id="repo" placeholder="Admin ID: username/repository" required autocapitalize="off">
+  <input id="pass" type="password" placeholder="Password: GitHub token" required>
+  <button class="hot">Log in</button>
  </form>
-</section>
 
-<div id="library">
- <input id="search" type="search" placeholder="Search by title or words">
- <div id="list"></div>
-</div>
+ <form id="add" class="card" hidden>
+  <h2>Add a song</h2>
+  <input id="title" placeholder="Song title" required>
+  <label>Lyrics PDF <input id="pdf" type="file" accept="application/pdf" required></label>
+  <label>Beat, optional (MP3, M4A, WAV) <input id="beat" type="file" accept="audio/*"></label>
+  <button class="hot" id="saveBtn">Upload song</button> <button type="button" id="logout">Log out</button>
+ </form>
 
-<article id="reader" hidden>
- <button id="back">Back to all songs</button>
- <h2 id="rTitle"></h2>
- <pre id="rBody"></pre>
- <button id="copy">Copy lyrics</button> <button id="del" hidden>Delete song</button>
-</article>
+ <div id="library">
+  <input id="search" type="search" placeholder="Search songs">
+  <div id="list"></div>
+ </div>
+
+ <article id="reader" hidden>
+  <button id="back">Back to songs</button>
+  <h2 id="rTitle"></h2>
+  <div id="pages"></div>
+  <div id="tools" class="card" hidden>
+   <label>Add or change the beat <input id="newBeat" type="file" accept="audio/*"></label>
+   <button id="del">Delete song</button>
+  </div>
+ </article>
 </main>
-
-<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-<script>
-const $ = id => document.getElementById(id);
-const say = t => $("msg").textContent = t;
-let songs = [], current, admin = null;
-
-// GitHub API: the songs live in songs.json in your repository
-async function gh(path, options = {}) {
-  const r = await fetch("https://api.github.com/repos/" + admin.repo + path, {
-    ...options, cache: "no-store",
-    headers: { Authorization: "Bearer " + admin.token, Accept: "application/vnd.github+json" }
-  });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || r.status);
-  return r.json();
-}
-async function readFile() {
-  const f = await gh("/contents/songs.json");
-  const bytes = Uint8Array.from(atob(f.content.replace(/\s/g, "")), c => c.charCodeAt(0));
-  return { sha: f.sha, list: JSON.parse(new TextDecoder().decode(bytes)) };
-}
-async function change(edit, note) {
-  const { sha, list } = await readFile();
-  const next = edit(list).sort((a, b) => a.title.localeCompare(b.title));
-  let bin = "";
-  new TextEncoder().encode(JSON.stringify(next, null, 1)).forEach(b => bin += String.fromCharCode(b));
-  await gh("/contents/songs.json", { method: "PUT", body: JSON.stringify({ message: note, content: btoa(bin), sha }) });
-  songs = next; draw();
-}
-const newSong = (title, lyrics) => ({ id: Date.now() + Math.random(), title, lyrics, created_at: new Date().toISOString() });
-function setAdmin(a) {
-  admin = a;
-  $("admin").hidden = $("del").hidden = !a;
-  if (a) $("login").hidden = true;
-}
-
-fetch("songs.json", { cache: "no-store" })
-  .then(r => r.json())
-  .then(d => { if (!admin) { songs = d; draw(); } })
-  .catch(() => say("Could not load songs. Check that songs.json was uploaded."));
-
-function draw() {
-  const q = $("search").value.toLowerCase();
-  const found = songs.filter(s => (s.title + s.lyrics).toLowerCase().includes(q));
-  $("list").replaceChildren(...found.map(s => {
-    const b = document.createElement("button"), d = document.createElement("small");
-    b.className = "file"; b.textContent = s.title;
-    d.textContent = "Added " + new Date(s.created_at).toLocaleDateString("en-IN");
-    b.append(d); b.onclick = () => open_(s);
-    return b;
-  }));
-  if (!found.length) $("list").textContent = songs.length ? "No song matches that search." : "No songs yet. Log in as admin to add the first one.";
-}
-
-function open_(s) {
-  current = s;
-  $("rTitle").textContent = s.title;
-  $("rBody").textContent = s.lyrics;
-  $("library").hidden = true; $("reader").hidden = false;
-  scrollTo(0, 0);
-}
-function close_() { $("reader").hidden = true; $("library").hidden = false; }
-
-$("adminBtn").onclick = () => {
-  if (admin) $("admin").scrollIntoView();
-  else $("login").hidden = !$("login").hidden;
-};
-$("login").onsubmit = async e => {
-  e.preventDefault();
-  admin = { repo: $("repo").value.trim(), token: $("pass").value.trim() };
-  try {
-    const info = await gh("");
-    if (!info.permissions?.push) throw new Error("this token cannot write");
-    songs = (await readFile()).list; draw();
-    setAdmin(admin); $("pass").value = ""; say("Logged in.");
-  } catch (err) { setAdmin(null); say("Login failed: " + err.message); }
-};
-$("logout").onclick = () => { setAdmin(null); say("Logged out."); };
-
-$("files").onchange = async e => {
-  const add = [], bad = [];
-  for (const f of e.target.files) {
-    try {
-      const text = /\.docx$/i.test(f.name)
-        ? (await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() })).value.replace(/\n\n/g, "\n")
-        : await f.text();
-      if (!text.trim()) throw new Error("empty file");
-      add.push(newSong(f.name.replace(/\.[^.]+$/, ""), text.trim()));
-    } catch (err) { bad.push(f.name + " (" + err.message + ")"); }
-  }
-  e.target.value = "";
-  try {
-    if (add.length) { say("Saving…"); await change(list => list.concat(add), "Add songs"); }
-    say("Uploaded " + add.length + " song(s)." + (bad.length ? " Failed: " + bad.join(", ") : ""));
-  } catch (err) { say("Could not save: " + err.message); }
-};
-$("paste").onsubmit = async e => {
-  e.preventDefault();
-  const s = newSong($("title").value.trim(), $("body").value.trim());
-  try { say("Saving…"); await change(list => list.concat(s), "Add song"); e.target.reset(); say("Song saved."); }
-  catch (err) { say("Could not save: " + err.message); }
-};
-
-$("search").oninput = draw;
-$("back").onclick = close_;
-$("copy").onclick = () => navigator.clipboard.writeText(current.lyrics).then(() => say("Lyrics copied."));
-$("del").onclick = async () => {
-  if (!confirm("Delete “" + current.title + "”?")) return;
-  try {
-    await change(list => list.filter(s => s.id !== current.id), "Delete song");
-    close_(); say("Song deleted.");
-  } catch (err) { say("Could not delete: " + err.message); }
-};
-</script>
+<div id="player" hidden><span>Beat (repeats)</span><audio id="audio" controls loop></audio></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
