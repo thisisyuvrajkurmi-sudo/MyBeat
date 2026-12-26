@@ -13,8 +13,8 @@
 <div id="msg" role="status"></div>
 
 <form id="login" hidden>
- <input id="email" type="email" placeholder="Admin email (ID)" required>
- <input id="pass" type="password" placeholder="Password" required>
+ <input id="repo" placeholder="Admin ID: github-username/repository-name" required autocapitalize="off">
+ <input id="pass" type="password" placeholder="Password: your GitHub token" required>
  <button class="main">Log in</button>
 </form>
 
@@ -43,34 +43,45 @@
 </article>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
 <script>
-// Paste your two Supabase values here (see README)
-const SUPABASE_URL = "PASTE_PROJECT_URL";
-const SUPABASE_KEY = "PASTE_ANON_PUBLIC_KEY";
-
 const $ = id => document.getElementById(id);
 const say = t => $("msg").textContent = t;
-let db, songs = [], current, isAdmin = false;
+let songs = [], current, admin = null;
 
-if (SUPABASE_URL.startsWith("PASTE")) say("Setup needed: add your Supabase URL and key in index.html.");
-else {
-  db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  db.auth.onAuthStateChange((_, s) => {
-    isAdmin = !!s;
-    $("admin").hidden = !s;
-    $("del").hidden = !s;
-    if (s) $("login").hidden = true;
+// GitHub API: the songs live in songs.json in your repository
+async function gh(path, options = {}) {
+  const r = await fetch("https://api.github.com/repos/" + admin.repo + path, {
+    ...options, cache: "no-store",
+    headers: { Authorization: "Bearer " + admin.token, Accept: "application/vnd.github+json" }
   });
-  load();
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || r.status);
+  return r.json();
+}
+async function readFile() {
+  const f = await gh("/contents/songs.json");
+  const bytes = Uint8Array.from(atob(f.content.replace(/\s/g, "")), c => c.charCodeAt(0));
+  return { sha: f.sha, list: JSON.parse(new TextDecoder().decode(bytes)) };
+}
+async function change(edit, note) {
+  const { sha, list } = await readFile();
+  const next = edit(list).sort((a, b) => a.title.localeCompare(b.title));
+  let bin = "";
+  new TextEncoder().encode(JSON.stringify(next, null, 1)).forEach(b => bin += String.fromCharCode(b));
+  await gh("/contents/songs.json", { method: "PUT", body: JSON.stringify({ message: note, content: btoa(bin), sha }) });
+  songs = next; draw();
+}
+const newSong = (title, lyrics) => ({ id: Date.now() + Math.random(), title, lyrics, created_at: new Date().toISOString() });
+function setAdmin(a) {
+  admin = a;
+  $("admin").hidden = $("del").hidden = !a;
+  if (a) $("login").hidden = true;
 }
 
-async function load() {
-  const { data, error } = await db.from("songs").select("*").order("title");
-  if (error) return say("Could not load songs: " + error.message);
-  songs = data; draw();
-}
+fetch("songs.json", { cache: "no-store" })
+  .then(r => r.json())
+  .then(d => { if (!admin) { songs = d; draw(); } })
+  .catch(() => say("Could not load songs. Check that songs.json was uploaded."));
 
 function draw() {
   const q = $("search").value.toLowerCase();
@@ -94,43 +105,43 @@ function open_(s) {
 }
 function close_() { $("reader").hidden = true; $("library").hidden = false; }
 
-async function save(title, lyrics) {
-  const { error } = await db.from("songs").insert({ title, lyrics });
-  if (error) throw error;
-}
-
 $("adminBtn").onclick = () => {
-  if (!db) return say("Finish the Supabase setup first.");
-  if (isAdmin) $("admin").scrollIntoView();
+  if (admin) $("admin").scrollIntoView();
   else $("login").hidden = !$("login").hidden;
 };
 $("login").onsubmit = async e => {
   e.preventDefault();
-  const { error } = await db.auth.signInWithPassword({ email: $("email").value, password: $("pass").value });
-  say(error ? "Login failed: " + error.message : "Logged in.");
-  $("pass").value = "";
+  admin = { repo: $("repo").value.trim(), token: $("pass").value.trim() };
+  try {
+    const info = await gh("");
+    if (!info.permissions?.push) throw new Error("this token cannot write");
+    songs = (await readFile()).list; draw();
+    setAdmin(admin); $("pass").value = ""; say("Logged in.");
+  } catch (err) { setAdmin(null); say("Login failed: " + err.message); }
 };
-$("logout").onclick = async () => { await db.auth.signOut(); say("Logged out."); };
+$("logout").onclick = () => { setAdmin(null); say("Logged out."); };
 
 $("files").onchange = async e => {
-  let ok = 0; const bad = [];
+  const add = [], bad = [];
   for (const f of e.target.files) {
-    say("Uploading " + f.name);
     try {
       const text = /\.docx$/i.test(f.name)
         ? (await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() })).value.replace(/\n\n/g, "\n")
         : await f.text();
       if (!text.trim()) throw new Error("empty file");
-      await save(f.name.replace(/\.[^.]+$/, ""), text.trim()); ok++;
+      add.push(newSong(f.name.replace(/\.[^.]+$/, ""), text.trim()));
     } catch (err) { bad.push(f.name + " (" + err.message + ")"); }
   }
   e.target.value = "";
-  say("Uploaded " + ok + " song(s)." + (bad.length ? " Failed: " + bad.join(", ") : ""));
-  load();
+  try {
+    if (add.length) { say("Saving…"); await change(list => list.concat(add), "Add songs"); }
+    say("Uploaded " + add.length + " song(s)." + (bad.length ? " Failed: " + bad.join(", ") : ""));
+  } catch (err) { say("Could not save: " + err.message); }
 };
 $("paste").onsubmit = async e => {
   e.preventDefault();
-  try { await save($("title").value.trim(), $("body").value.trim()); e.target.reset(); say("Song saved."); load(); }
+  const s = newSong($("title").value.trim(), $("body").value.trim());
+  try { say("Saving…"); await change(list => list.concat(s), "Add song"); e.target.reset(); say("Song saved."); }
   catch (err) { say("Could not save: " + err.message); }
 };
 
@@ -139,9 +150,10 @@ $("back").onclick = close_;
 $("copy").onclick = () => navigator.clipboard.writeText(current.lyrics).then(() => say("Lyrics copied."));
 $("del").onclick = async () => {
   if (!confirm("Delete “" + current.title + "”?")) return;
-  const { error } = await db.from("songs").delete().eq("id", current.id);
-  if (error) return say("Could not delete: " + error.message);
-  close_(); say("Song deleted."); load();
+  try {
+    await change(list => list.filter(s => s.id !== current.id), "Delete song");
+    close_(); say("Song deleted.");
+  } catch (err) { say("Could not delete: " + err.message); }
 };
 </script>
 </body>
